@@ -80,6 +80,8 @@ test('la migración de timestamp manual mantiene el RPC legacy y marca conservad
   assert.match(integrationSql, /Legacy manual edit did not advance the old timestamp/);
   assert.match(integrationSql, /Legacy completion failed to persist its location while preserving the manual timestamp/);
   assert.match(integrationSql, /New app explicit manual timestamp was not persisted/);
+  assert.match(integrationSql, /"ubicacion":"Manual legacy","estado":"estable","ubicacion_desde":"2026-12-03"\}/);
+  assert.match(integrationSql, /"ubicacion":"Destino","estado":"estable"\}/);
   assert.match(integrationSql, /Stale app_state_revision was not rejected/);
   assert.match(integrationSql, /A failed RPC left a partial state change/);
   assert.match(integrationSql, /rollback;\s*$/i);

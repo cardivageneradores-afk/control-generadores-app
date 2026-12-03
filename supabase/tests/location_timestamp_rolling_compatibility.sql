@@ -42,7 +42,7 @@ begin
   -- Old app manual edit: location/date change without a movement completion.
   select public.replace_app_state(
     '[]'::jsonb,
-    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Manual legacy","estado":"estable","ubicacion_desde":"2026-12-03","ubicacion_editada_en":"2026-12-02T09:00:00Z"}]'::jsonb,
+    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Manual legacy","estado":"estable","ubicacion_desde":"2026-12-03"}]'::jsonb,
     '[{"id":"rolling-test-movement","generador_id":"rolling-test-generator","fecha":"2026-12-03","origen":"Origen","destino":"Destino","tipo_transporte":"Local","hora_recogida":"09:00","estado":"pendiente","resultado":"recogido","recogido_en":"2026-12-03T08:00:00Z"}]'::jsonb,
     '[]'::jsonb,
     revision
@@ -62,7 +62,7 @@ begin
   -- Old app write omits the field without changing the location: preserve it.
   select public.replace_app_state(
     '[]'::jsonb,
-    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Manual legacy","estado":"estable","ubicacion_editada_en":"2026-12-02T09:00:00Z"}]'::jsonb,
+    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Manual legacy","estado":"estable"}]'::jsonb,
     '[{"id":"rolling-test-movement","generador_id":"rolling-test-generator","fecha":"2026-12-03","origen":"Origen","destino":"Destino","tipo_transporte":"Local","hora_recogida":"09:00","estado":"pendiente","resultado":"recogido","recogido_en":"2026-12-03T08:00:00Z"}]'::jsonb,
     '[]'::jsonb,
     revision
@@ -80,7 +80,7 @@ begin
   -- as a manual edit and must preserve, not advance, the previous manual timestamp.
   select public.replace_app_state(
     '[]'::jsonb,
-    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Destino","estado":"estable","ubicacion_desde":"2026-12-03","ubicacion_editada_en":"2026-12-02T09:00:00Z"}]'::jsonb,
+    '[{"id":"rolling-test-generator","codigo":"ROLLING-TEST","modelo":"test","ubicacion":"Destino","estado":"estable"}]'::jsonb,
     '[{"id":"rolling-test-movement","generador_id":"rolling-test-generator","fecha":"2026-12-03","origen":"Origen","destino":"Destino","tipo_transporte":"Local","hora_recogida":"09:00","estado":"completado","resultado":"entregado","recogido_en":"2026-12-03T08:00:00Z","completado_en":"2026-12-03T10:00:00Z","entregado_en":"2026-12-03T10:00:00Z"}]'::jsonb,
     '[]'::jsonb,
     revision
