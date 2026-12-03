@@ -16,6 +16,8 @@ interface MovementLike {
   completado_por?: string | null;
   recogido_en?: string | null;
   recogido_por?: string | null;
+  entregado_en?: string | null;
+  entregado_por?: string | null;
   nota_entrega?: string | null;
   nota_recogida?: string | null;
   editado_en?: string | null;
@@ -86,14 +88,20 @@ export function completeMovementWithAction<T extends MovementLike>(
 }
 
 // Sincroniza la ubicación física con el último movimiento confirmado en orden cronológico.
-export function applyCompletionLocation<G extends { id: string; ubicacion?: unknown }>(
+export function applyCompletionLocation<G extends {
+  id: string;
+  ubicacion?: unknown;
+  ubicacion_desde?: string | null;
+  ubicacion_editada_en?: string | null;
+}>(
   generators: G[],
-  movements: Array<Pick<MovementLike, 'id' | 'generador_id' | 'origen' | 'destino' | 'resultado' | 'estado' | 'fecha' | 'hora_recogida'>>,
+  movements: Array<Pick<MovementLike, 'id' | 'generador_id' | 'origen' | 'destino' | 'resultado' | 'estado' | 'fecha' | 'hora_recogida' | 'recogido_en' | 'entregado_en' | 'completado_en'>>,
   generadorId: string,
+  confirmedMovementId: string,
 ): G[] {
   return generators.map((generator) => {
     if (generator.id !== generadorId) return generator;
-    const place = locationAfterConfirmedMovements(generator, movements);
+    const place = locationAfterConfirmedMovements(generator, movements, confirmedMovementId);
     return place === undefined || place === generator.ubicacion ? generator : { ...generator, ubicacion: place };
   });
 }

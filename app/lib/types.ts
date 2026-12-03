@@ -18,6 +18,7 @@ export interface Generator {
   modelo: string;
   ubicacion: string;
   ubicacion_desde?: string | null;
+  ubicacion_editada_en?: string | null;
   estado: GeneratorStatus;
 }
 

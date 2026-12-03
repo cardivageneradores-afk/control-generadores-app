@@ -58,6 +58,17 @@ test('la migracion anade columnas y no toca app_state_revision', () => {
   assert.doesNotMatch(sql, /alter table[^;]*app_state_revision/i);
 });
 
+test('la migración de timestamp manual conserva la firma del RPC y marca conservadoramente ubicaciones heredadas', () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/20261203090000_generator_location_edit_timestamp.sql', import.meta.url), 'utf8');
+  assert.match(sql, /add column ubicacion_editada_en timestamptz/i);
+  assert.match(sql, /where ubicacion_desde is not null\s+and ubicacion_editada_en is null/i);
+  assert.match(sql, /insert into public\.generadores[\s\S]*ubicacion_editada_en[\s\S]*generator_rows\([\s\S]*ubicacion_editada_en timestamptz/i);
+  assert.match(sql, /replace_app_state\(\s*p_usuarios jsonb,[\s\S]*p_expected_revision bigint/);
+  assert.match(sql, /revoke all on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\)/);
+  assert.match(sql, /update public\.app_state_revision\s+set revision = revision \+ 1/i);
+  assert.match(sql, /alter table public\.generadores add column ubicacion_editada_en timestamptz/i);
+});
+
 test('movimiento inexistente o ya completado se rechaza', () => {
   assert.deepEqual(completeMovementWithAction([pending()], 'zz', 'recogido', 'x', now), { ok: false, error: 'not_found' });
   const done = pending({ estado: 'completado', resultado: 'entregado' });
@@ -67,10 +78,10 @@ test('movimiento inexistente o ya completado se rechaza', () => {
 test('la ubicación física se deriva del último movimiento confirmado por fecha y hora', () => {
   const generators = [{ id: 'g1', ubicacion: 'CIMA' }, { id: 'g2', ubicacion: 'Oficina' }];
   const base = { generador_id: 'g1', fecha: '2026-10-28', origen: 'HM Sant Jordi', destino: 'Clínica Corachan', estado: 'pendiente' };
-  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, resultado: 'entregado' }], 'g1'), [{ id: 'g1', ubicacion: 'Clínica Corachan' }, generators[1]]);
-  assert.equal(applyCompletionLocation(generators, [{ ...base, resultado: 'recogido' }], 'g1')[0].ubicacion, 'HM Sant Jordi');
-  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, resultado: null }], 'g1'), generators);
-  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, destino: '  ', resultado: 'entregado' }], 'g1'), generators);
+  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, resultado: 'entregado' }], 'g1', 'm1'), [{ id: 'g1', ubicacion: 'Clínica Corachan' }, generators[1]]);
+  assert.equal(applyCompletionLocation(generators, [{ ...base, resultado: 'recogido' }], 'g1', 'm1')[0].ubicacion, 'HM Sant Jordi');
+  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, resultado: null }], 'g1', 'm1'), generators);
+  assert.deepEqual(applyCompletionLocation(generators, [{ ...base, destino: '  ', resultado: 'entregado' }], 'g1', 'm1'), generators);
 });
 
 test('confirmar un movimiento solo puede actualizar el generador asociado', () => {
@@ -82,7 +93,7 @@ test('confirmar un movimiento solo puede actualizar el generador asociado', () =
     { id: 'm1', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'CIMA', estado: 'completado', resultado: 'entregado' },
     { id: 'm2', generador_id: 'g2', fecha: '2026-10-28', origen: 'Taller', destino: 'Puerto', estado: 'completado', resultado: 'entregado' },
   ];
-  const updated = applyCompletionLocation(generators, movements, 'g1');
+  const updated = applyCompletionLocation(generators, movements, 'g1', 'm1');
   assert.equal(updated[0].ubicacion, 'CIMA');
   assert.equal(updated[1], generators[1]);
 });
@@ -97,26 +108,26 @@ test('confirmar fuera de orden no revierte la ubicación a un movimiento anterio
   };
 
   const secondFirst = confirm([first, second], 'm2');
-  assert.equal(applyCompletionLocation(generators, secondFirst, 'g1')[0].ubicacion, 'CIMA');
+  assert.equal(applyCompletionLocation(generators, secondFirst, 'g1', 'm2')[0].ubicacion, 'CIMA');
   const both = confirm(secondFirst, 'm1');
-  assert.equal(applyCompletionLocation(generators, both, 'g1')[0].ubicacion, 'CIMA');
+  assert.equal(applyCompletionLocation(generators, both, 'g1', 'm1')[0].ubicacion, 'CIMA');
 
   const firstFirst = confirm([first, second], 'm1');
-  assert.equal(applyCompletionLocation(generators, firstFirst, 'g1')[0].ubicacion, 'Hospital Vall d’Hebron');
-  assert.equal(applyCompletionLocation(generators, confirm(firstFirst, 'm2'), 'g1')[0].ubicacion, 'CIMA');
+  assert.equal(applyCompletionLocation(generators, firstFirst, 'g1', 'm1')[0].ubicacion, 'Hospital Vall d’Hebron');
+  assert.equal(applyCompletionLocation(generators, confirm(firstFirst, 'm2'), 'g1', 'm2')[0].ubicacion, 'CIMA');
 });
 
 test('la ubicación física ignora movimientos pendientes y respeta ubicaciones fijadas manualmente', () => {
   const movement = { id: 'm1', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'Vall d’Hebron', estado: 'completado', resultado: 'entregado' };
   const future = { ...movement, id: 'm2', fecha: '2026-11-02', origen: 'Vall d’Hebron', destino: 'CIMA', estado: 'pendiente', resultado: null };
-  assert.equal(applyCompletionLocation([{ id: 'g1', ubicacion: 'Oficina' }], [movement, future], 'g1')[0].ubicacion, 'Vall d’Hebron');
+  assert.equal(applyCompletionLocation([{ id: 'g1', ubicacion: 'Oficina' }], [movement, future], 'g1', 'm1')[0].ubicacion, 'Vall d’Hebron');
   const manuallySet = { id: 'g1', ubicacion: 'Taller', ubicacion_desde: '2026-10-28' };
-  assert.equal(applyCompletionLocation([manuallySet], [movement], 'g1')[0], manuallySet);
+  assert.equal(applyCompletionLocation([manuallySet], [movement], 'g1', 'legacy')[0], manuallySet);
   const laterMovement = { ...movement, id: 'm3', fecha: '2026-10-29', origen: 'Taller', destino: 'CIMA' };
-  assert.equal(applyCompletionLocation([manuallySet], [movement, laterMovement], 'g1')[0].ubicacion, 'CIMA');
+  assert.equal(applyCompletionLocation([manuallySet], [movement, laterMovement], 'g1', 'm3')[0].ubicacion, 'CIMA');
 });
 
-test('un movimiento el mismo día que una edición manual no permite inferir el orden a partir de su timestamp', () => {
+test('un movimiento nuevo del mismo día supera una edición manual heredada sin timestamp', () => {
   const manual = { id: 'g1', ubicacion: 'Taller', ubicacion_desde: '2026-10-28' };
   const movement = {
     id: 'm1',
@@ -128,14 +139,42 @@ test('un movimiento el mismo día que una edición manual no permite inferir el 
     resultado: 'entregado',
     entregado_en: '2026-10-28T15:00:00.000Z',
   };
-  assert.equal(applyCompletionLocation([manual], [movement], 'g1')[0], manual);
-  assert.equal(applyCompletionLocation([manual], [{ ...movement, entregado_en: '2026-10-28T08:00:00.000Z' }], 'g1')[0], manual);
+  assert.equal(applyCompletionLocation([manual], [movement], 'g1', 'm1')[0].ubicacion, 'CIMA');
+  assert.equal(applyCompletionLocation([manual], [movement], 'g1', 'old-id')[0], manual);
+});
+
+test('una entrega del mismo día prevalece sobre la edición manual si su timestamp es posterior', () => {
+  const manual = {
+    id: 'g1',
+    ubicacion: 'Taller',
+    ubicacion_desde: '2026-10-28',
+    ubicacion_editada_en: '2026-10-28T10:00:00.000Z',
+  };
+  const movement = {
+    id: 'm1',
+    generador_id: 'g1',
+    fecha: '2026-10-28',
+    origen: 'Taller',
+    destino: 'CIMA',
+    estado: 'completado',
+    resultado: 'entregado',
+    entregado_en: '2026-10-28T10:00:00.001Z',
+  };
+  assert.equal(applyCompletionLocation([manual], [movement], 'g1', 'm1')[0].ubicacion, 'CIMA');
+  assert.equal(
+    applyCompletionLocation([manual], [{ ...movement, entregado_en: '2026-10-28T09:59:59.999Z' }], 'g1', 'm1')[0],
+    manual,
+  );
 });
 const read = (path) => readFileSync(new URL(`../api/${path}`, import.meta.url), 'utf8');
 
 test('permisos: completar abre a lector pero exige sesión; el resto exige editor', () => {
   const complete = read('movimientos/[id]/completar/route.ts');
+  const generator = read('generadores/[id]/route.ts');
   assert.match(complete, /getPublicUserFromRequest/);
+  assert.match(complete, /timestampAfterKnownEvents/);
+  assert.match(generator, /ubicacion_editada_en/);
+  assert.match(generator, /movementLocationTimestamp/);
   assert.doesNotMatch(complete, /getEditorFromRequest/);
   assert.match(complete, /status: 401/);
   assert.match(complete, /status: 409/);
