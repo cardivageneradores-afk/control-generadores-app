@@ -58,15 +58,31 @@ test('la migracion anade columnas y no toca app_state_revision', () => {
   assert.doesNotMatch(sql, /alter table[^;]*app_state_revision/i);
 });
 
-test('la migración de timestamp manual conserva la firma del RPC y marca conservadoramente ubicaciones heredadas', () => {
+test('la migración de timestamp manual mantiene el RPC legacy y marca conservadoramente ubicaciones heredadas', () => {
   const sql = readFileSync(new URL('../../supabase/migrations/20261203090000_generator_location_edit_timestamp.sql', import.meta.url), 'utf8');
   assert.match(sql, /add column ubicacion_editada_en timestamptz/i);
   assert.match(sql, /where ubicacion_desde is not null\s+and ubicacion_editada_en is null/i);
+  assert.match(sql, /begin;\s+do \$\$/i);
+  assert.match(sql, /commit;\s*$/i);
   assert.match(sql, /insert into public\.generadores[\s\S]*ubicacion_editada_en[\s\S]*generator_rows\([\s\S]*ubicacion_editada_en timestamptz/i);
   assert.match(sql, /replace_app_state\(\s*p_usuarios jsonb,[\s\S]*p_expected_revision bigint/);
   assert.match(sql, /revoke all on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\)/);
   assert.match(sql, /update public\.app_state_revision\s+set revision = revision \+ 1/i);
   assert.match(sql, /alter table public\.generadores add column ubicacion_editada_en timestamptz/i);
+  assert.match(sql, /existing\.ubicacion_editada_en/i);
+  assert.match(sql, /generator\.value ->> 'id' = any\(legacy_manual_location_ids\)/i);
+  assert.match(sql, /old_movement\.recogido_en is distinct from new_movement\.recogido_en/i);
+  assert.match(sql, /old_movement\.entregado_en is distinct from new_movement\.entregado_en/i);
+  assert.match(sql, /old_movement\.completado_en is distinct from new_movement\.completado_en/i);
+
+  const integrationSql = readFileSync(new URL('../../supabase/tests/location_timestamp_rolling_compatibility.sql', import.meta.url), 'utf8');
+  assert.match(integrationSql, /app\.allow_rolling_location_test/);
+  assert.match(integrationSql, /Legacy manual edit did not advance the old timestamp/);
+  assert.match(integrationSql, /Legacy completion failed to persist its location while preserving the manual timestamp/);
+  assert.match(integrationSql, /New app explicit manual timestamp was not persisted/);
+  assert.match(integrationSql, /Stale app_state_revision was not rejected/);
+  assert.match(integrationSql, /A failed RPC left a partial state change/);
+  assert.match(integrationSql, /rollback;\s*$/i);
 });
 
 test('movimiento inexistente o ya completado se rechaza', () => {

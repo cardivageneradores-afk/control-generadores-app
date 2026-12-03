@@ -1,7 +1,10 @@
 -- Guarda el instante de edición manual para poder ordenarlo frente a confirmaciones del mismo día.
 -- Requiere 20261103120000. La fecha/hora de corte para datos históricos es conservadora: no atribuye
 -- una hora pasada a la edición; evita que movimientos anteriores al despliegue la sobrescriban.
--- Mantiene la firma de replace_app_state e invalida snapshots anteriores al cambio de esquema.
+-- Mantiene compatibilidad con instancias antiguas durante un despliegue progresivo e invalida
+-- snapshots anteriores al cambio de esquema.
+
+begin;
 
 do $$
 begin
@@ -12,11 +15,11 @@ begin
       and table_name = 'generadores'
       and column_name = 'ubicacion_editada_en'
   ) then
-    update public.app_state_revision
-    set revision = revision + 1
-    where id = true;
+      alter table public.generadores add column ubicacion_editada_en timestamptz;
 
-    alter table public.generadores add column ubicacion_editada_en timestamptz;
+      update public.app_state_revision
+      set revision = revision + 1
+      where id = true;
   end if;
 end;
 $$;
@@ -40,6 +43,8 @@ set search_path = public, pg_catalog
 as $$
 declare
   current_revision bigint;
+  legacy_manual_location_ids text[];
+  generators_with_location_timestamps jsonb;
 begin
   select revision
   into current_revision
@@ -50,6 +55,120 @@ begin
   if p_expected_revision is null or p_expected_revision <> current_revision then
     raise exception 'app_state_revision_conflict' using errcode = '40001';
   end if;
+
+  -- Versiones antiguas pueden omitir o reenviar una marca obsoleta. Inferir una edición
+  -- manual solo cuando cambian ubicación/fecha y no cambia ningún movimiento del generador.
+  -- Si la señal es ambigua, preservar el timestamp existente en vez de inventar un orden.
+  select coalesce(array_agg(existing.id), array[]::text[])
+  into legacy_manual_location_ids
+  from public.generadores as existing
+  join jsonb_array_elements(coalesce(p_generadores, '[]'::jsonb)) as incoming(value)
+    on incoming.value ->> 'id' = existing.id
+  where (
+      existing.ubicacion is distinct from (incoming.value ->> 'ubicacion')
+      or (
+        incoming.value ? 'ubicacion_desde'
+        and existing.ubicacion_desde is distinct from (incoming.value ->> 'ubicacion_desde')::date
+      )
+    )
+    and not exists (
+      select 1
+      from public.movimientos as old_movement
+      full join jsonb_to_recordset(coalesce(p_movimientos, '[]'::jsonb)) as new_movement(
+        id text,
+        generador_id text,
+        estado text,
+        resultado text,
+        recogido_en timestamptz,
+        entregado_en timestamptz,
+        completado_en timestamptz
+      ) on new_movement.id = old_movement.id
+      where coalesce(old_movement.generador_id, new_movement.generador_id) = existing.id
+        and (
+          old_movement.id is null
+          or new_movement.id is null
+          or old_movement.generador_id is distinct from new_movement.generador_id
+          or old_movement.estado is distinct from new_movement.estado
+          or old_movement.resultado is distinct from new_movement.resultado
+          or old_movement.recogido_en is distinct from new_movement.recogido_en
+          or old_movement.entregado_en is distinct from new_movement.entregado_en
+          or old_movement.completado_en is distinct from new_movement.completado_en
+        )
+    );
+
+  -- El RPC antiguo puede omitir o reenviar una marca obsoleta: preservarla en escrituras
+  -- normales, pero avanzar de forma estricta y posterior a eventos conocidos en edición manual.
+  select coalesce(
+    jsonb_agg(
+      case
+        when timestamp_value.ubicacion_editada_en is null
+          then generator.value - 'ubicacion_editada_en'
+        else jsonb_set(
+          generator.value,
+          '{ubicacion_editada_en}',
+          to_jsonb(timestamp_value.ubicacion_editada_en),
+          true
+        )
+      end
+    ),
+    '[]'::jsonb
+  )
+  into generators_with_location_timestamps
+  from jsonb_array_elements(coalesce(p_generadores, '[]'::jsonb)) as generator(value)
+  left join public.generadores as existing
+    on existing.id = generator.value ->> 'id'
+  cross join lateral (
+    select case
+      when generator.value ->> 'id' = any(legacy_manual_location_ids)
+        then greatest(
+          transaction_timestamp(),
+          coalesce((generator.value ->> 'ubicacion_editada_en')::timestamptz, '-infinity'::timestamptz),
+          coalesce(existing.ubicacion_editada_en + interval '1 microsecond', '-infinity'::timestamptz),
+          coalesce(
+            (
+              select max(event_times.event_at) + interval '1 microsecond'
+              from public.movimientos as known_movement
+              cross join lateral (
+                values
+                  (known_movement.recogido_en),
+                  (known_movement.entregado_en),
+                  (known_movement.completado_en)
+              ) as event_times(event_at)
+              where known_movement.generador_id = existing.id
+            ),
+            '-infinity'::timestamptz
+          )
+        )
+      else greatest(
+        (generator.value ->> 'ubicacion_editada_en')::timestamptz,
+        existing.ubicacion_editada_en
+      )
+    end as ubicacion_editada_en
+  ) as timestamp_value;
+
+  -- Preserve the prior location-effective date when an older client omits the column.
+  select coalesce(
+    jsonb_agg(
+      case
+        when coalesce((generator.value ->> 'ubicacion_desde')::date, existing.ubicacion_desde) is null
+          then generator.value
+        else jsonb_set(
+          generator.value,
+          '{ubicacion_desde}',
+          to_jsonb(coalesce(
+            (generator.value ->> 'ubicacion_desde')::date,
+            existing.ubicacion_desde
+          )),
+          true
+        )
+      end
+    ),
+    '[]'::jsonb
+  )
+  into generators_with_location_timestamps
+  from jsonb_array_elements(generators_with_location_timestamps) as generator(value)
+  left join public.generadores as existing
+    on existing.id = generator.value ->> 'id';
 
   delete from public.movimientos where true;
   delete from public.generadores where true;
@@ -83,7 +202,7 @@ begin
     estado,
     ubicacion_desde,
     ubicacion_editada_en
-  from jsonb_to_recordset(coalesce(p_generadores, '[]'::jsonb)) as generator_rows(
+  from jsonb_to_recordset(generators_with_location_timestamps) as generator_rows(
     id text,
     codigo text,
     modelo text,
@@ -180,3 +299,5 @@ $$;
 
 revoke all on function public.replace_app_state(jsonb, jsonb, jsonb, jsonb, bigint) from public;
 grant execute on function public.replace_app_state(jsonb, jsonb, jsonb, jsonb, bigint) to service_role;
+
+commit;
