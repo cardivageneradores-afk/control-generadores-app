@@ -7,8 +7,9 @@ const css = readFileSync(new URL('../globals.css', import.meta.url), 'utf8');
 
 test('openMoveModal acepta fecha y generador predefinidos y mantiene origen = ubicación actual', () => {
   assert.match(page, /openMoveModal = \(presetGeneratorId\?: string, presetDate\?: string\)/);
-  assert.match(page, /fecha: presetDate \?\? isoDate\(new Date\(\)\)/);
-  assert.match(page, /origen: fixedLocation\(/);
+  assert.match(page, /const fecha = presetDate \?\? isoDate\(new Date\(\)\)/);
+  assert.match(page, /origen: generator \? locationOnDate\(generator, state\.movimientos, fecha\) : ''/);
+  assert.match(page, /locationOnDate\(generator, state\.movimientos, moveForm\.fecha\)/);
 });
 
 test('celdas vacías del calendario son accesibles y solo para editores', () => {

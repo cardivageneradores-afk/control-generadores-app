@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { withStoreErrorHandling } from '@/app/lib/api-errors';
 import { getPublicUserFromRequest } from '@/app/lib/auth';
 import { applyCompletionLocation, completeMovementWithAction, parseCompletionAction, sanitizeCompletionNote } from '@/app/lib/movement-completion';
+import { timestampAfterKnownEvents } from '@/app/lib/generator-location';
 import { buildCompletionPayload, selectEditorEmails } from '@/app/lib/push';
 import { notifyEditors } from '@/app/lib/push-store';
 import { getStore, setStore } from '@/app/lib/store';
@@ -25,7 +26,9 @@ export const POST = withStoreErrorHandling(async (request: Request, { params }: 
   const note = sanitizeCompletionNote(body?.nota);
   const { id } = await params;
   const state = await getStore();
-  const result = completeMovementWithAction(state.movimientos, id, accion, user.nombre || user.email, new Date(), note);
+  const generator = state.generadores.find((item) => item.id === state.movimientos.find((movement) => movement.id === id)?.generador_id);
+  const now = new Date(timestampAfterKnownEvents(new Date(), [generator?.ubicacion_editada_en]));
+  const result = completeMovementWithAction(state.movimientos, id, accion, user.nombre || user.email, now, note);
   if (!result.ok) {
     return result.error === 'not_found'
       ? NextResponse.json({ error: 'Movimiento no encontrado.' }, { status: 404 })
@@ -38,7 +41,16 @@ export const POST = withStoreErrorHandling(async (request: Request, { params }: 
       : NextResponse.json({ error: 'Este movimiento ya estaba completado.' }, { status: 409 });
   }
 
-  await setStore({ ...state, movimientos: result.movimientos, generadores: applyCompletionLocation(state.generadores, result.movimiento) });
+  await setStore({
+    ...state,
+    movimientos: result.movimientos,
+    generadores: applyCompletionLocation(
+      state.generadores,
+      result.movimientos,
+      result.movimiento.generador_id,
+      result.movimiento.id,
+    ),
+  });
 
   // Notificación push best-effort: nunca bloquea ni hace fallar la acción ya guardada.
   try {

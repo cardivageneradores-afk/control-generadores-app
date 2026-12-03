@@ -29,6 +29,7 @@ interface Generator {
   modelo: string;
   ubicacion: string;
   ubicacion_desde?: string | null;
+  ubicacion_editada_en?: string | null;
   estado: GeneratorStatus;
 }
 
@@ -218,11 +219,13 @@ export default function Page() {
       return;
     }
 
+    const fecha = presetDate ?? isoDate(new Date());
+    const generator = state.generadores.find((g) => g.id === (presetGeneratorId ?? state.generadores[0]?.id));
     setEditingMovId(null);
     setMoveForm({
       generadorId: presetGeneratorId ?? state.generadores[0]?.id ?? '',
-      fecha: presetDate ?? isoDate(new Date()),
-      origen: fixedLocation(state.generadores.find((g) => g.id === (presetGeneratorId ?? state.generadores[0]?.id))),
+      fecha,
+      origen: generator ? locationOnDate(generator, state.movimientos, fecha) : '',
       destino: '',
       tipoTransporte: 'Propio',
       notas: '',
@@ -982,7 +985,10 @@ export default function Page() {
             <h3>{editingMovId ? 'Editar movimiento' : 'Registrar movimiento'}</h3>
             <div className="field">
               <label>Generador</label>
-              <select value={moveForm.generadorId} onChange={(e) => setMoveForm({ ...moveForm, generadorId: e.target.value, origen: state.generadores.find((g) => g.id === e.target.value) ? fixedLocation(state.generadores.find((g) => g.id === e.target.value)) : moveForm.origen })}>
+              <select value={moveForm.generadorId} onChange={(e) => {
+                const generator = state.generadores.find((g) => g.id === e.target.value);
+                setMoveForm({ ...moveForm, generadorId: e.target.value, origen: generator ? locationOnDate(generator, state.movimientos, moveForm.fecha) : moveForm.origen });
+              }}>
                 {state.generadores.map((generator) => (
                   <option key={generator.id} value={generator.id}>{generator.codigo}</option>
                 ))}

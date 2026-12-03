@@ -1,9 +1,13 @@
+import { locationAfterConfirmedMovements } from './generator-location.ts';
+
 export const COMPLETION_ACTIONS = ['entregado', 'recogido'] as const;
 export type CompletionAction = (typeof COMPLETION_ACTIONS)[number];
 
 interface MovementLike {
   id: string;
   generador_id: string;
+  fecha: string;
+  hora_recogida?: string;
   origen: string;
   destino: string;
   estado: string;
@@ -12,6 +16,8 @@ interface MovementLike {
   completado_por?: string | null;
   recogido_en?: string | null;
   recogido_por?: string | null;
+  entregado_en?: string | null;
+  entregado_por?: string | null;
   nota_entrega?: string | null;
   nota_recogida?: string | null;
   editado_en?: string | null;
@@ -81,12 +87,21 @@ export function completeMovementWithAction<T extends MovementLike>(
   return { ok: true, movimiento, movimientos: movements.map((movement) => (movement.id === id ? movimiento : movement)) };
 }
 
-// La ubicación actual del generador (campo `ubicacion`) pasa a ser el destino (entregado, cierra el movimiento) o se mantiene en el origen (recogido).
-export function applyCompletionLocation<G extends { id: string; ubicacion?: unknown }>(
+// Sincroniza la ubicación física con el último movimiento confirmado en orden cronológico.
+export function applyCompletionLocation<G extends {
+  id: string;
+  ubicacion?: unknown;
+  ubicacion_desde?: string | null;
+  ubicacion_editada_en?: string | null;
+}>(
   generators: G[],
-  movement: Pick<MovementLike, 'generador_id' | 'origen' | 'destino' | 'resultado'>,
+  movements: Array<Pick<MovementLike, 'id' | 'generador_id' | 'origen' | 'destino' | 'resultado' | 'estado' | 'fecha' | 'hora_recogida' | 'recogido_en' | 'entregado_en' | 'completado_en'>>,
+  generadorId: string,
+  confirmedMovementId: string,
 ): G[] {
-  const place = (movement.resultado === 'entregado' ? movement.destino : movement.resultado === 'recogido' ? movement.origen : '')?.replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (!place) return generators;
-  return generators.map((generator) => (generator.id === movement.generador_id ? { ...generator, ubicacion: place } : generator));
+  return generators.map((generator) => {
+    if (generator.id !== generadorId) return generator;
+    const place = locationAfterConfirmedMovements(generator, movements, confirmedMovementId);
+    return place === undefined || place === generator.ubicacion ? generator : { ...generator, ubicacion: place };
+  });
 }

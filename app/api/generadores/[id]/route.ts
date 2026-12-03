@@ -3,7 +3,7 @@ import { withStoreErrorHandling } from '@/app/lib/api-errors';
 import { getEditorFromRequest } from '@/app/lib/auth';
 import { hasGeneratorMovements } from '@/app/lib/generator-deletion';
 import { getStore, setStore } from '@/app/lib/store';
-import { normalizeLocation } from '@/app/lib/generator-location';
+import { movementLocationTimestamp, normalizeLocation, timestampAfterKnownEvents } from '@/app/lib/generator-location';
 
 function madridToday() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date());
@@ -21,12 +21,24 @@ export const PATCH = withStoreErrorHandling(async (request: Request, { params }:
 
   const { id } = await params;
   const state = await getStore();
-  if (!state.generadores.some((generator) => generator.id === id)) {
+  const current = state.generadores.find((generator) => generator.id === id);
+  if (!current) {
     return NextResponse.json({ error: 'Generador no encontrado.' }, { status: 404 });
   }
 
   const ubicacion = normalizeLocation(body.ubicacion);
-  const generadores = state.generadores.map((generator) => (generator.id === id ? { ...generator, ubicacion, ubicacion_desde: madridToday() } : generator));
+  const movementTimestamps = state.movimientos
+    .filter((movement) => movement.generador_id === id)
+    .map(movementLocationTimestamp);
+  const ubicacionEditadaEn = timestampAfterKnownEvents(
+    new Date(),
+    [current.ubicacion_editada_en, ...movementTimestamps],
+  );
+  const generadores = state.generadores.map((generator) => (
+    generator.id === id
+      ? { ...generator, ubicacion, ubicacion_desde: madridToday(), ubicacion_editada_en: ubicacionEditadaEn }
+      : generator
+  ));
   await setStore({ ...state, generadores });
   return NextResponse.json({ ok: true, generador: generadores.find((generator) => generator.id === id) });
 }, 'generadores');
