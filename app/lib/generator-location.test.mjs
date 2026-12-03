@@ -50,10 +50,10 @@ test('locationOnDate: antes del primer movimiento pendiente manda la ubicación 
   assert.equal(locationOnDate(generator, later, '2026-11-06'), 'Clínica');
 });
 
-test('locationOnDate: Recogido vuelve al origen y tras el último movimiento completado manda la ubicación actual', () => {
+test('locationOnDate: Recogido conserva el origen y un movimiento entregado usa su destino cronológico', () => {
   const generator = { id: 'g1', ubicacion: 'Cima' };
-  const recogido = [{ id: 'a', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'Mutua', estado: 'completado', resultado: 'recogido' }];
-  assert.equal(locationOnDate(generator, recogido, '2026-10-29'), 'Cima');
+  const recogido = [{ id: 'a', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'Mutua', estado: 'pendiente', resultado: 'recogido' }];
+  assert.equal(locationOnDate(generator, recogido, '2026-10-29'), 'Oficina');
   const seguido = [...recogido, { id: 'b', generador_id: 'g1', fecha: '2026-11-10', origen: 'Cima', destino: 'X', estado: 'pendiente' }];
   assert.equal(locationOnDate(generator, seguido, '2026-10-29'), 'Oficina');
   const entregado = [{ id: 'a', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'Mutua', estado: 'pendiente', resultado: 'entregado' }];
@@ -79,6 +79,26 @@ test('locationOnDate: hoy, un movimiento entregado el mismo día ya cuenta y uno
   assert.equal(locationOnDate(generator, [{ ...base, resultado: 'entregado' }], '2026-10-22'), 'Mutua');
 });
 
+test('locationOnDate respeta la hora entre movimientos completados del mismo día, aunque la ubicación guardada sea anterior', () => {
+  const generator = { id: 'g1', ubicacion: 'Hospital Vall d’Hebron' };
+  const movements = [
+    { id: 'later', generador_id: 'g1', fecha: '2026-10-28', hora_recogida: '14:00', origen: 'Hospital Vall d’Hebron', destino: 'CIMA', estado: 'completado', resultado: 'entregado' },
+    { id: 'earlier', generador_id: 'g1', fecha: '2026-10-28', hora_recogida: '09:00', origen: 'Clínica Corachán', destino: 'Hospital Vall d’Hebron', estado: 'completado', resultado: 'entregado' },
+  ];
+  assert.equal(locationOnDate(generator, movements, '2026-10-28'), 'CIMA');
+  assert.equal(locationOnDate(generator, movements, '2026-10-29'), 'CIMA');
+});
+
+test('locationOnDate conserva el orden por fecha y trata movimientos sin hora antes de los que sí la tienen', () => {
+  const generator = { id: 'g1', ubicacion: 'A' };
+  const movements = [
+    { id: 'timed', generador_id: 'g1', fecha: '2026-10-28', hora_recogida: '09:00', origen: 'B', destino: 'C', estado: 'completado', resultado: 'entregado' },
+    { id: 'untimed', generador_id: 'g1', fecha: '2026-10-28', origen: 'A', destino: 'B', estado: 'completado', resultado: 'entregado' },
+  ];
+  assert.equal(locationOnDate(generator, movements, '2026-10-28'), 'C');
+  assert.equal(locationOnDate(generator, [{ ...movements[0], fecha: '2026-10-29' }, movements[1]], '2026-10-29'), 'C');
+});
+
 test('locationOnDate: recogido (en transito) sigue en el origen y entregado deja el destino', () => {
   const generator = { id: 'g1', ubicacion: 'Oficina' };
   const base = { id: 'a', generador_id: 'g1', fecha: '2026-10-28', origen: 'Oficina', destino: 'Mutua', estado: 'pendiente' };
@@ -96,4 +116,16 @@ test('la etiqueta manual rige desde su fecha, hasta que un movimiento posterior 
   const later = [...moves, m('2026-11-06', 'CIMA', 'Puerto', { estado: 'pendiente', resultado: null })];
   assert.equal(locationOnDate(g, later, '2026-11-05'), 'CIMA');
   assert.equal(locationOnDate(g, later, '2026-11-07'), 'Puerto');
+});
+
+test('el calendario semanal muestra CIMA después de dos movimientos completados el mismo día', () => {
+  const generators = [{ id: 'g1', codigo: 'G1', modelo: '', ubicacion: 'Hospital Vall d’Hebron', estado: 'estable' }];
+  const movements = [
+    { id: 'later', generador_id: 'g1', fecha: '2026-10-28', hora_recogida: '14:00', origen: 'Hospital Vall d’Hebron', destino: 'CIMA', tipo_transporte: 'Local', estado: 'completado', resultado: 'entregado' },
+    { id: 'earlier', generador_id: 'g1', fecha: '2026-10-28', hora_recogida: '09:00', origen: 'Clínica Corachán', destino: 'Hospital Vall d’Hebron', tipo_transporte: 'Local', estado: 'completado', resultado: 'entregado' },
+  ];
+  const { html, text } = buildWeeklyMovementEmail(movements, generators, new Date('2026-10-28T12:00:00Z'));
+  const cell = html.split('data-calendar-cell="g1:2026-10-29"')[1].split('</td>')[0];
+  assert.match(cell, /Ubicación: CIMA/);
+  assert.match(text, /Ubicación: CIMA/);
 });

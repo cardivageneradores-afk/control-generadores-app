@@ -34,9 +34,23 @@ function isApplied(movement: TimelineMovement, date: string) {
   return movement.fecha < date || (movement.fecha === date && (movement.estado === 'completado' || Boolean(movement.resultado)));
 }
 
-// Ubicación del generador en un día sin movimientos (fecha AAAA-MM-DD), según su historial:
-// tras un movimiento está en el destino (o en el origen si se marcó «Recogido»), hasta el siguiente;
-// antes del primer movimiento manda la ubicación actual (salvo que ya esté iniciado: entonces, su origen). Sin movimientos (o tras uno ya completado) manda la ubicación actual.
+// La ubicación física solo cambia por movimientos confirmados; una edición manual posterior prevalece.
+export function locationAfterConfirmedMovements(
+  generator: { id: string; ubicacion_desde?: string | null },
+  movements: TimelineMovement[],
+): string | undefined {
+  const latest = movements
+    .filter((movement) => movement.generador_id === generator.id && (movement.estado === 'completado' || Boolean(movement.resultado)))
+    .sort(compareMovements)
+    .at(-1);
+  if (!latest || (generator.ubicacion_desde && latest.fecha <= generator.ubicacion_desde)) return undefined;
+  const place = latest.resultado === 'recogido' ? latest.origen : latest.destino;
+  return place.trim() ? normalizeLocation(place) : undefined;
+}
+
+// Ubicación de un día sin movimientos (fecha AAAA-MM-DD), según el historial ordenado por fecha y hora.
+// Los movimientos anteriores se proyectan por su resultado; antes del primero manda la ubicación actual,
+// salvo si ya está iniciado, en cuyo caso se muestra su origen.
 export function locationOnDate(
   generator: { id: string; ubicacion?: unknown; ubicacion_desde?: string | null },
   movements: TimelineMovement[],
@@ -51,8 +65,6 @@ export function locationOnDate(
   const previousIndex = own.reduce((found, movement, index) => (isApplied(movement, date) ? index : found), -1);
   if (previousIndex >= 0) {
     const previous = own[previousIndex];
-    const isLast = previousIndex === own.length - 1;
-    if (isLast && previous.estado === 'completado' && !(since && date < since)) return fixedLocation(generator);
     return normalizeLocation(previous.resultado === 'recogido' ? previous.origen : previous.destino);
   }
   const next = own.find((movement) => movement.fecha > date || (movement.fecha === date && !isApplied(movement, date)));
