@@ -297,7 +297,7 @@ begin
 end;
 $$;
 
-revoke all on function public.replace_app_state(jsonb, jsonb, jsonb, jsonb, bigint) from public;
+revoke all on function public.replace_app_state(jsonb, jsonb, jsonb, jsonb, bigint) from public, anon, authenticated;
 grant execute on function public.replace_app_state(jsonb, jsonb, jsonb, jsonb, bigint) to service_role;
 
 commit;

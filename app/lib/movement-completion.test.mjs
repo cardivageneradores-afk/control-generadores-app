@@ -66,7 +66,8 @@ test('la migración de timestamp manual mantiene el RPC legacy y marca conservad
   assert.match(sql, /commit;\s*$/i);
   assert.match(sql, /insert into public\.generadores[\s\S]*ubicacion_editada_en[\s\S]*generator_rows\([\s\S]*ubicacion_editada_en timestamptz/i);
   assert.match(sql, /replace_app_state\(\s*p_usuarios jsonb,[\s\S]*p_expected_revision bigint/);
-  assert.match(sql, /revoke all on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\)/);
+  assert.match(sql, /revoke all on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\) from public, anon, authenticated;/i);
+  assert.match(sql, /grant execute on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\) to service_role;/i);
   assert.match(sql, /update public\.app_state_revision\s+set revision = revision \+ 1/i);
   assert.match(sql, /alter table public\.generadores add column ubicacion_editada_en timestamptz/i);
   assert.match(sql, /existing\.ubicacion_editada_en/i);
@@ -84,6 +85,24 @@ test('la migración de timestamp manual mantiene el RPC legacy y marca conservad
   assert.match(integrationSql, /"ubicacion":"Destino","estado":"estable"\}/);
   assert.match(integrationSql, /Stale app_state_revision was not rejected/);
   assert.match(integrationSql, /A failed RPC left a partial state change/);
+  assert.match(integrationSql, /rollback;\s*$/i);
+});
+
+test('la migración de permisos y su prueba reproducen grants directos preexistentes', () => {
+  const migration = readFileSync(new URL('../../supabase/migrations/20261203130000_restrict_replace_app_state_execute.sql', import.meta.url), 'utf8');
+  const integrationSql = readFileSync(new URL('../../supabase/tests/replace_app_state_execute_permissions.sql', import.meta.url), 'utf8');
+  const revoke = /revoke all on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\) from public, anon, authenticated;/i;
+  const grant = /grant execute on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\) to service_role;/i;
+  assert.match(migration, revoke);
+  assert.match(migration, grant);
+  assert.match(integrationSql, /app\.allow_rpc_permissions_test/);
+  assert.match(integrationSql, /grant execute on function public\.replace_app_state\(jsonb, jsonb, jsonb, jsonb, bigint\) to anon, authenticated;/i);
+  assert.match(integrationSql, /execute pg_get_functiondef\(v_function\)/i);
+  assert.match(integrationSql, revoke);
+  assert.match(integrationSql, grant);
+  assert.match(integrationSql, /has_function_privilege\('anon', v_function, 'execute'\)/);
+  assert.match(integrationSql, /has_function_privilege\('authenticated', v_function, 'execute'\)/);
+  assert.match(integrationSql, /has_function_privilege\('service_role', v_function, 'execute'\)/);
   assert.match(integrationSql, /rollback;\s*$/i);
 });
 
