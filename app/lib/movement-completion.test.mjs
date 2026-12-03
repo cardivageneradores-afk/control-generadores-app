@@ -106,6 +106,32 @@ test('la migración de permisos y su prueba reproducen grants directos preexiste
   assert.match(integrationSql, /rollback;\s*$/i);
 });
 
+test('la migración restringe los RPC internos y la prueba ejecuta las mismas concesiones', () => {
+  const migration = readFileSync(new URL('../../supabase/migrations/20261203140000_restrict_internal_rpc_execute.sql', import.meta.url), 'utf8');
+  const integrationSql = readFileSync(new URL('../../supabase/tests/internal_rpc_execute_permissions.sql', import.meta.url), 'utf8');
+  const functions = [
+    'read_app_state()',
+    'bootstrap_first_editor(text, text, text)',
+    'consume_login_attempt(text, text)',
+    'clear_login_attempts(text, text)',
+    'replace_app_state(jsonb, jsonb, jsonb, jsonb)',
+  ];
+  for (const signature of functions) {
+    for (const statement of [
+      `revoke all on function public.${signature} from public, anon, authenticated;`,
+      `grant execute on function public.${signature} to service_role;`,
+    ]) {
+      assert.ok(migration.includes(statement), statement);
+      assert.ok(integrationSql.includes(statement), statement);
+    }
+    assert.ok(integrationSql.includes(`grant execute on function public.${signature} to anon, authenticated;`));
+  }
+  assert.match(integrationSql, /app\.allow_internal_rpc_permissions_test/);
+  assert.match(integrationSql, /set local role anon;[\s\S]*perform public\.read_app_state\(\)/i);
+  assert.match(integrationSql, /set local role service_role;[\s\S]*public\.read_app_state\(\)/i);
+  assert.match(integrationSql, /rollback;\s*$/i);
+});
+
 test('movimiento inexistente o ya completado se rechaza', () => {
   assert.deepEqual(completeMovementWithAction([pending()], 'zz', 'recogido', 'x', now), { ok: false, error: 'not_found' });
   const done = pending({ estado: 'completado', resultado: 'entregado' });
