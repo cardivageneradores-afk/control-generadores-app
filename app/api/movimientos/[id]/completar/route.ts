@@ -38,7 +38,11 @@ export const POST = withStoreErrorHandling(async (request: Request, { params }: 
       : NextResponse.json({ error: 'Este movimiento ya estaba completado.' }, { status: 409 });
   }
 
-  await setStore({ ...state, movimientos: result.movimientos, generadores: applyCompletionLocation(state.generadores, result.movimientos) });
+  await setStore({
+    ...state,
+    movimientos: result.movimientos,
+    generadores: applyCompletionLocation(state.generadores, result.movimientos, result.movimiento.generador_id),
+  });
 
   // Notificación push best-effort: nunca bloquea ni hace fallar la acción ya guardada.
   try {

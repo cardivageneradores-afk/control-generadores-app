@@ -43,6 +43,8 @@ export function locationAfterConfirmedMovements(
     .filter((movement) => movement.generador_id === generator.id && (movement.estado === 'completado' || Boolean(movement.resultado)))
     .sort(compareMovements)
     .at(-1);
+  // ubicacion_desde solo tiene precisión de día; en un empate no se puede ordenar con
+  // entregado_en/recogido_en porque no existe una marca horaria para la edición manual.
   if (!latest || (generator.ubicacion_desde && latest.fecha <= generator.ubicacion_desde)) return undefined;
   const place = latest.resultado === 'recogido' ? latest.origen : latest.destino;
   return place.trim() ? normalizeLocation(place) : undefined;

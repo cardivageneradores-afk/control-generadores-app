@@ -89,8 +89,10 @@ export function completeMovementWithAction<T extends MovementLike>(
 export function applyCompletionLocation<G extends { id: string; ubicacion?: unknown }>(
   generators: G[],
   movements: Array<Pick<MovementLike, 'id' | 'generador_id' | 'origen' | 'destino' | 'resultado' | 'estado' | 'fecha' | 'hora_recogida'>>,
+  generadorId: string,
 ): G[] {
   return generators.map((generator) => {
+    if (generator.id !== generadorId) return generator;
     const place = locationAfterConfirmedMovements(generator, movements);
     return place === undefined || place === generator.ubicacion ? generator : { ...generator, ubicacion: place };
   });
